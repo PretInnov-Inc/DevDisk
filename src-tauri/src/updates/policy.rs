@@ -38,6 +38,11 @@ fn listed(list: &[&str], name: &str) -> bool {
     list.contains(&plain(name))
 }
 
+/// From Homebrew itself. Anyone can call a package "git" in a list of their own.
+fn official(name: &str) -> bool {
+    !name.contains('/') || name.starts_with("homebrew/")
+}
+
 pub fn is_server(name: &str) -> bool {
     listed(SERVERS, name)
 }
@@ -138,7 +143,7 @@ fn matters(f: &Found, mode: &str) -> Option<&'static str> {
     if listed(LANGUAGES, &f.name) {
         return (mode == "matters" && size == Jump::Small && f.asked_for).then_some("Only fixes, within the version your projects use.");
     }
-    if listed(PROTECTS, &f.name) {
+    if official(&f.name) && listed(PROTECTS, &f.name) {
         return Some("Protects this Mac.");
     }
     (mode == "matters" && f.asked_for).then_some("You installed it yourself.")
@@ -201,6 +206,15 @@ mod tests {
         assert_eq!(state(&found("formula", "python@3.15", "3.15.2", "3.15.3"), "matters"), "auto");
         let part = Found { asked_for: false, ..found("formula", "x265", "4.1", "4.2") };
         assert_eq!(state(&part, "matters"), "you");
+    }
+
+    #[test]
+    fn a_borrowed_name_does_not_count_as_protection() {
+        let of = |n: &str| Found { asked_for: false, ..found("formula", n, "2.9.0", "2.9.1") };
+        assert_eq!(state(&of("git"), "security"), "auto");
+        assert_eq!(state(&of("homebrew/core/git"), "security"), "auto");
+        assert_eq!(state(&of("someone/tools/git"), "security"), "you");
+        assert_eq!(state(&of("someone/tools/git"), "matters"), "you");
     }
 
     #[test]

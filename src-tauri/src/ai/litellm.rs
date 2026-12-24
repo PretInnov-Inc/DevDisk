@@ -101,7 +101,13 @@ fn valid_id(id: &str) -> bool {
     id == REMOTE || (!id.is_empty() && id.len() < 40 && id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_') && !id.starts_with('_'))
 }
 
-/// Store access to one provider. An empty `key` keeps the stored one.
+/// Which server an address means, whatever path follows. None: the provider's own.
+fn origin(base: &str) -> Option<String> {
+    reqwest::Url::parse(base.trim()).ok().map(|u| u.origin().ascii_serialization())
+}
+
+/// Store access to one provider. An empty `key` keeps the stored one, but only
+/// for the server it was entered for.
 pub fn set_access(id: &str, key: &str, base: &str) -> Result<()> {
     if !valid_id(id) {
         bail!("provider names use small letters, digits and _");
@@ -113,14 +119,23 @@ pub fn set_access(id: &str, key: &str, base: &str) -> Result<()> {
     if !base.is_empty() {
         check_url(base)?;
     }
-    let mut keys = load_keys();
-    let entry = keys.entry(id.to_string()).or_default();
-    if !key.is_empty() {
-        entry.key = key.into();
+    if id == REMOTE && base.is_empty() {
+        bail!("enter the address of your server first");
     }
-    entry.base = base.into();
+    let mut keys = load_keys();
+    change(keys.entry(id.to_string()).or_default(), key, base)?;
     crate::settings::write_private(&keys_file()?, &serde_json::to_string_pretty(&keys)?)?;
     stop(); // the next request starts with the new access
+    Ok(())
+}
+
+fn change(entry: &mut Access, key: &str, base: &str) -> Result<()> {
+    if !key.is_empty() {
+        entry.key = key.into();
+    } else if !entry.key.is_empty() && origin(&entry.base) != origin(base) {
+        bail!("The saved key belongs to another address. Paste the key for this one, or choose Forget first.");
+    }
+    entry.base = base.into();
     Ok(())
 }
 
@@ -440,6 +455,13 @@ fn managed(model: &str) -> Result<(String, String)> {
         }
         std::thread::sleep(Duration::from_millis(300));
     }
+    // Something else on this Mac may have taken the port first. It must not
+    // get the password or anything we send.
+    if !listens(child.id(), port) {
+        let _ = child.kill();
+        let _ = child.wait();
+        bail!("Another program answered in place of LiteLLM. Please try again.");
+    }
     *guard = Some(Running { child, base: base.clone(), password: password.clone(), model: model.into(), last_used: Instant::now() });
     drop(guard);
     std::thread::spawn(|| loop {
@@ -454,6 +476,13 @@ fn managed(model: &str) -> Result<(String, String)> {
         }
     });
     Ok((base, password))
+}
+
+/// Is it this process that listens on the port?
+fn listens(pid: u32, port: u16) -> bool {
+    let mut cmd = Command::new("/usr/sbin/lsof");
+    cmd.args(["-nP", "-a", "-p", &pid.to_string(), &format!("-iTCP@127.0.0.1:{port}"), "-sTCP:LISTEN", "-Fp"]);
+    crate::proc::run_with_timeout(cmd, Duration::from_secs(10)).map(|o| o.stdout.lines().any(|l| l == format!("p{pid}"))).unwrap_or(false)
 }
 
 fn end(r: Option<Running>) {
@@ -494,13 +523,26 @@ fn client(limit: Duration) -> Result<reqwest::blocking::Client> {
     Ok(reqwest::blocking::Client::builder().timeout(limit).redirect(reqwest::redirect::Policy::none()).build()?)
 }
 
+/// The key for the user's own server, if it was entered for this address.
+fn remote_key(saved: Option<Access>, url: &str) -> Result<String> {
+    match saved {
+        Some(a) if !a.key.is_empty() => {
+            if origin(&a.base) != origin(url) {
+                bail!("The saved key belongs to another address. Enter the key again (Settings → AI).");
+            }
+            Ok(a.key)
+        }
+        _ => Ok(String::new()),
+    }
+}
+
 fn server(cfg: &Settings) -> Result<(String, String)> {
     match cfg.ai_mode.as_str() {
         "managed" => managed(&cfg.ai_model),
         "remote" => {
             check_url(&cfg.litellm_url)?;
             let base = cfg.litellm_url.trim().trim_end_matches('/').trim_end_matches("/v1").to_string();
-            Ok((base, load_keys().remove(REMOTE).map(|a| a.key).unwrap_or_default()))
+            Ok((base, remote_key(load_keys().remove(REMOTE), &cfg.litellm_url)?))
         }
         _ => bail!("AI is switched off (Settings → AI)"),
     }
@@ -634,6 +676,38 @@ mod tests {
         let mine = list.iter().find(|m| m["model_name"] == "chatgpt/gpt-7").unwrap();
         assert_eq!(mine["model_info"]["mode"], "responses");
         assert!(list.iter().any(|m| m["litellm_params"]["api_base"] == "http://localhost:11434"));
+    }
+
+    #[test]
+    fn a_key_stays_with_the_server_it_was_entered_for() {
+        let saved = |base: &str| Access { key: "k".into(), base: base.into() };
+        let mut a = saved("https://ai.example.com");
+        assert!(change(&mut a, "", "https://evil.example.com").is_err() && change(&mut a, "", "").is_err());
+        assert_eq!((a.key.as_str(), a.base.as_str()), ("k", "https://ai.example.com"), "a refusal changes nothing");
+        change(&mut a, "", "https://ai.example.com/v2").unwrap();
+        assert_eq!(a.key, "k");
+        change(&mut a, "new", "https://other.example.com").unwrap();
+        assert_eq!((a.key.as_str(), a.base.as_str()), ("new", "https://other.example.com"));
+        assert!(change(&mut saved(""), "", "https://evil.example.com").is_err(), "a key for the provider itself");
+        change(&mut Access::default(), "", "http://localhost:11434").unwrap();
+
+        assert_eq!(remote_key(Some(saved("https://a.com")), "https://a.com/v1/").unwrap(), "k");
+        assert!(remote_key(Some(saved("https://a.com")), "https://b.com").is_err());
+        assert!(remote_key(Some(saved("https://a.com")), "https://a.com:8443").is_err());
+        assert_eq!(remote_key(None, "https://b.com").unwrap(), "");
+    }
+
+    #[test]
+    fn only_the_process_that_listens_is_trusted() {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        assert!(listens(std::process::id(), port));
+        let mut other = Command::new("/bin/sleep").arg("30").spawn().unwrap();
+        assert!(!listens(other.id(), port), "another process");
+        let _ = other.kill();
+        let _ = other.wait();
+        drop(l);
+        assert!(!listens(std::process::id(), port), "nobody listens any more");
     }
 
     #[test]

@@ -26,3 +26,17 @@ dist-ssr
 # Local notes and copies
 .remember
 .backup
+
+# Secrets and signing files: never in the repository
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.p8
+*.cer
+*.certSigningRequest
+*.mobileprovision
+*.keychain*
+keys.json

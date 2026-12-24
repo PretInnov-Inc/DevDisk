@@ -506,10 +506,40 @@ pub fn resolve_for_trash_with_home(raw: &str, home: &Path) -> Result<PathBuf, Re
         return Err(Refusal::Blocked(why));
     }
 
+    // macOS treats some different letters as the same name (".ſſh" opens
+    // ".ssh"), so the name as it is stored has to pass as well.
+    match stored_path(&real_parent, &resolved, &meta) {
+        Some(stored) => {
+            if let Some(why) = deny_reason(&stored, home) {
+                return Err(Refusal::Blocked(why));
+            }
+        }
+        None => return Err(Refusal::Blocked("its real name cannot be determined".into())),
+    }
+
     if meta.is_dir() && is_mount_point(&resolved) {
         return Err(Refusal::Blocked("this is a mounted volume, not a folder".into()));
     }
     Ok(resolved)
+}
+
+/// `item` with its last name spelled the way the disk has it.
+fn stored_path(real_parent: &Path, item: &Path, meta: &std::fs::Metadata) -> Option<PathBuf> {
+    if !meta.file_type().is_symlink() {
+        return item.canonicalize().ok();
+    }
+    // canonicalize would follow the link, so look the link itself up
+    let name = item.file_name()?;
+    let mut other = None;
+    for e in std::fs::read_dir(real_parent).ok()?.flatten() {
+        if e.file_name() == name {
+            return Some(item.to_path_buf());
+        }
+        if std::os::unix::fs::DirEntryExt::ino(&e) == meta.ino() {
+            other = Some(e.path());
+        }
+    }
+    other
 }
 
 /// A directory that lives on a different device than its parent is where a
@@ -540,6 +570,30 @@ mod tests {
     fn assert_allowed(p: &str) {
         let why = deny_reason(Path::new(p), Path::new(HOME));
         assert!(why.is_none(), "should be allowed but was blocked ({why:?}): {p}");
+    }
+
+    #[test]
+    fn a_protected_folder_is_recognised_under_a_look_alike_name() {
+        let home = std::env::temp_dir().canonicalize().unwrap().join(format!("devdisk-names-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(home.join(".ssh")).unwrap();
+        std::fs::create_dir_all(home.join("ſcratch")).unwrap();
+        std::fs::create_dir_all(home.join("elsewhere")).unwrap();
+        std::os::unix::fs::symlink(home.join("elsewhere"), home.join(".aws")).unwrap();
+        std::os::unix::fs::symlink(home.join("elsewhere"), home.join("link")).unwrap();
+        let ask = |n: &str| resolve_for_trash_with_home(&home.join(n).to_string_lossy(), &home);
+
+        for n in [".ssh", ".SSH", ".aws", ".AWS"] {
+            assert!(matches!(ask(n), Err(Refusal::Blocked(_))), "{n}");
+        }
+        // only where the disk really takes these for the same name
+        for n in [".ſſh", ".awſ"] {
+            assert!(home.join(n).symlink_metadata().is_err() || matches!(ask(n), Err(Refusal::Blocked(_))), "{n}");
+        }
+        for n in ["ſcratch", "elsewhere", "link"] {
+            assert_eq!(ask(n).ok(), Some(home.join(n)), "{n}");
+        }
+        std::fs::remove_dir_all(&home).unwrap();
     }
 
     #[test]

@@ -205,7 +205,7 @@ function Ai({ s, change, onSay }: { s: Settings; change: Change; onSay: (text: s
           <>
             <Line title="Address" desc="Of your LiteLLM server."><TextField label="Address" value={s.litellm_url} placeholder="https://litellm.example.com" onSave={(v) => void change({ litellm_url: v })} /></Line>
             <Line title="Key" desc={status?.remote_key ? "A key is saved." : "If your server needs one."}>
-              <KeyField onSave={async (key) => { try { await api.aiConnect("_remote", key, ""); onSay("The key was saved."); } catch (e) { onSay(String(e), "bad"); } void load(); }} />
+              <KeyField onSave={async (key) => { try { await api.aiConnect("_remote", key, s.litellm_url); onSay("The key was saved."); } catch (e) { onSay(String(e), "bad"); } void load(); }} />
               {status?.remote_key && <button className="btn" onClick={() => void doing("", () => api.aiDisconnect("_remote"))}>Forget</button>}
             </Line>
           </>
