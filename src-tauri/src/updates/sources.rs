@@ -88,6 +88,21 @@ impl Brew {
         Ok(list)
     }
 
+    /// Did this come from Homebrew's own lists? The name does not tell: a cask
+    /// is listed without its source. No readable receipt counts as no.
+    fn official(&self, cask: bool, name: &str, version: &str) -> bool {
+        let folder = match cask {
+            true => self.caskroom(name).join(".metadata"),
+            false if safe_version(version) => self.cellar(name).join(version),
+            false => return false,
+        };
+        std::fs::read_to_string(folder.join("INSTALL_RECEIPT.json"))
+            .ok()
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+            .map(|v| v["source"]["tap"] == if cask { "homebrew/cask" } else { "homebrew/core" })
+            .unwrap_or(false)
+    }
+
     /// Is this version of a tool installed? Updates often come along with others.
     pub fn has(&self, name: &str, version: &str) -> bool {
         safe_version(version) && self.cellar(name).join(version).is_dir()
@@ -148,8 +163,10 @@ fn parse_outdated(json: &str, asked: &str, brew: &Brew, casks: &Catalogue) -> Re
                 continue;
             }
             let short = name.rsplit('/').next().unwrap_or(&name).to_string();
-            let known = casks.0.get(&short);
             let cask = source == "cask";
+            let official = brew.official(cask, &name, &from);
+            // Homebrew's catalogue knows nothing about someone else's cask
+            let known = casks.0.get(&short).filter(|_| official);
             let mut paths = vec![if cask { brew.caskroom(&name) } else { brew.cellar(&name) }];
             let app = known.filter(|_| cask).and_then(|k| k.apps.first()).map(|a| PathBuf::from("/Applications").join(a)).filter(|p| p.exists());
             paths.extend(app.clone());
@@ -162,6 +179,7 @@ fn parse_outdated(json: &str, asked: &str, brew: &Brew, casks: &Catalogue) -> Re
                 to: text("current_version").split(',').next().unwrap_or_default().into(),
                 pinned: e["pinned"].as_bool().unwrap_or(false),
                 asked_for: cask || asked.contains(short.as_str()),
+                official,
                 // an unknown cask might want a password too
                 admin: cask && known.map(|k| k.installer).unwrap_or(true),
                 app: app.map(|a| a.to_string_lossy().to_string()),
@@ -419,6 +437,27 @@ mod tests {
         assert!(l[1].pinned && !l[1].asked_for && l[1].paths[0].ends_with("Cellar/redis@8"));
         assert!(l[2].admin && l[3].admin);
         assert!(parse_outdated("Error", "", &brew, &catalogue()).is_err());
+    }
+
+    #[test]
+    fn the_receipt_says_where_a_package_came_from() {
+        let root = std::env::temp_dir().join(format!("devdisk-taps-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let receipt = |folder: &str, tap: &str| {
+            std::fs::create_dir_all(root.join(folder)).unwrap();
+            std::fs::write(root.join(folder).join("INSTALL_RECEIPT.json"), format!(r#"{{"source":{{"tap":"{tap}"}}}}"#)).unwrap();
+        };
+        receipt("Cellar/git/2.9.0", "homebrew/core");
+        receipt("Cellar/curl/8.1.0", "someone/tools");
+        receipt("Caskroom/firefox/.metadata", "someone/tools");
+        receipt("Caskroom/arc/.metadata", "homebrew/cask");
+        let one = |n: &str, v: &str| format!(r#"{{"name":"{n}","installed_versions":["{v}"],"current_version":"99"}}"#);
+        let json = format!(r#"{{"formulae":[{},{},{}],"casks":[{},{},{}]}}"#,
+            one("git", "2.9.0"), one("someone/tools/curl", "8.1.0"), one("xz", "5.0"), one("firefox", "1.0"), one("arc", "1.0,77"), one("signal", "1.0"));
+        let list = parse_outdated(&json, "", &Brew { bin: root.join("bin/brew") }, &catalogue()).unwrap();
+        let official: Vec<_> = list.iter().filter(|f| f.official).map(|f| f.name.as_str()).collect();
+        assert_eq!((list.len(), official), (6, vec!["git", "arc"]), "no receipt counts as unknown");
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

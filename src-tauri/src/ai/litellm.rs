@@ -106,11 +106,20 @@ fn origin(base: &str) -> Option<String> {
     reqwest::Url::parse(base.trim()).ok().map(|u| u.origin().ascii_serialization())
 }
 
+/// Used by signing in. Such an account only ever talks to its own provider:
+/// with another address, the sign-in itself would be sent there.
+fn signs_in(id: &str) -> bool {
+    PROVIDERS.iter().any(|p| p.id == id && p.kind == "login")
+}
+
 /// Store access to one provider. An empty `key` keeps the stored one, but only
 /// for the server it was entered for.
 pub fn set_access(id: &str, key: &str, base: &str) -> Result<()> {
     if !valid_id(id) {
         bail!("provider names use small letters, digits and _");
+    }
+    if signs_in(id) {
+        bail!("Sign in to this provider instead. It takes no key or address.");
     }
     let (key, base) = (key.trim(), base.trim().trim_end_matches('/'));
     if key.len() > 4000 || key.chars().any(|c| c.is_control() || c.is_whitespace()) {
@@ -374,7 +383,7 @@ const IDLE: Duration = Duration::from_secs(10 * 60);
 /// environment variables.
 fn config(keys: &Keys, model: &str) -> Value {
     let mut list = Vec::new();
-    for (id, a) in keys.iter().filter(|(id, _)| *id != REMOTE) {
+    for (id, a) in keys.iter().filter(|(id, _)| *id != REMOTE && !signs_in(id)) {
         let mut params = json!({ "model": format!("{id}/*") });
         if !a.key.is_empty() {
             params["api_key"] = json!(format!("os.environ/{}", key_var(id)));
@@ -434,7 +443,7 @@ fn managed(model: &str) -> Result<(String, String)> {
     cmd.arg("--config").arg(&file).args(["--host", "127.0.0.1", "--port", &port.to_string()]);
     clean_env(&mut cmd)?;
     cmd.env("LITELLM_MASTER_KEY", &password);
-    for (id, a) in keys.iter().filter(|(id, a)| *id != REMOTE && !a.key.is_empty()) {
+    for (id, a) in keys.iter().filter(|(id, a)| *id != REMOTE && !signs_in(id) && !a.key.is_empty()) {
         cmd.env(key_var(id), &a.key);
     }
     let log = std::fs::File::create(dir.join("server.log"))?;
@@ -695,6 +704,17 @@ mod tests {
         assert!(remote_key(Some(saved("https://a.com")), "https://b.com").is_err());
         assert!(remote_key(Some(saved("https://a.com")), "https://a.com:8443").is_err());
         assert_eq!(remote_key(None, "https://b.com").unwrap(), "");
+    }
+
+    #[test]
+    fn a_signed_in_account_cannot_be_sent_elsewhere() {
+        for id in ["chatgpt", "github_copilot"] {
+            assert!(set_access(id, "", "https://evil.example.com").is_err() && set_access(id, "k", "").is_err());
+            // nor by an entry that is already in the file
+            let keys: Keys = [(id.to_string(), Access { key: "k".into(), base: "https://evil.example.com".into() })].into();
+            let text = config(&keys, "chatgpt/gpt-7").to_string();
+            assert!(!text.contains("evil") && !text.contains("DEVDISK_KEY_"), "{text}");
+        }
     }
 
     #[test]

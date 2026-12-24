@@ -38,11 +38,6 @@ fn listed(list: &[&str], name: &str) -> bool {
     list.contains(&plain(name))
 }
 
-/// From Homebrew itself. Anyone can call a package "git" in a list of their own.
-fn official(name: &str) -> bool {
-    !name.contains('/') || name.starts_with("homebrew/")
-}
-
 pub fn is_server(name: &str) -> bool {
     listed(SERVERS, name)
 }
@@ -143,7 +138,8 @@ fn matters(f: &Found, mode: &str) -> Option<&'static str> {
     if listed(LANGUAGES, &f.name) {
         return (mode == "matters" && size == Jump::Small && f.asked_for).then_some("Only fixes, within the version your projects use.");
     }
-    if official(&f.name) && listed(PROTECTS, &f.name) {
+    // anyone can call a package "git" in a list of their own
+    if f.official && listed(PROTECTS, &f.name) {
         return Some("Protects this Mac.");
     }
     (mode == "matters" && f.asked_for).then_some("You installed it yourself.")
@@ -172,7 +168,7 @@ mod tests {
     use super::*;
 
     fn found(source: &str, name: &str, from: &str, to: &str) -> Found {
-        Found { id: format!("{source}:{name}"), source: source.into(), name: name.into(), from: from.into(), to: to.into(), asked_for: true, ..Default::default() }
+        Found { id: format!("{source}:{name}"), source: source.into(), name: name.into(), from: from.into(), to: to.into(), asked_for: true, official: true, ..Default::default() }
     }
     fn state(f: &Found, mode: &str) -> String {
         decide(f, mode, None, None).state
@@ -210,11 +206,13 @@ mod tests {
 
     #[test]
     fn a_borrowed_name_does_not_count_as_protection() {
-        let of = |n: &str| Found { asked_for: false, ..found("formula", n, "2.9.0", "2.9.1") };
-        assert_eq!(state(&of("git"), "security"), "auto");
-        assert_eq!(state(&of("homebrew/core/git"), "security"), "auto");
-        assert_eq!(state(&of("someone/tools/git"), "security"), "you");
-        assert_eq!(state(&of("someone/tools/git"), "matters"), "you");
+        for (source, name) in [("formula", "git"), ("cask", "firefox")] {
+            let f = Found { asked_for: false, ..found(source, name, "2.9.0", "2.9.1") };
+            assert_eq!(state(&f, "security"), "auto", "{name}");
+            let borrowed = Found { official: false, ..f };
+            assert_eq!(state(&borrowed, "security"), "you", "{name}");
+            assert_eq!(state(&borrowed, "matters"), "you", "{name}");
+        }
     }
 
     #[test]

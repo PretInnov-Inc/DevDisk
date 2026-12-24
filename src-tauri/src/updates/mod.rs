@@ -36,6 +36,8 @@ pub struct Found {
     pub pinned: bool,
     /// Installed because the user wanted it, not as a part of something else.
     pub asked_for: bool,
+    /// Installed from Homebrew's own lists, as its receipt says.
+    pub official: bool,
     pub admin: bool,
     pub updates_itself: bool,
     pub homepage: String,
