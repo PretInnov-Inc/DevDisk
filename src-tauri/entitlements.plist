@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!-- Library validation stays ON (no disable-library-validation): this app
+         can ask for administrator rights, so nothing unsigned may be loaded
+         into it. It links only system frameworks. -->
+    <!-- Apple Events — moving items to the Trash through Finder (so "Put Back"
+         works) and emptying the Trash. Required once the app is notarized with
+         the hardened runtime; without it every such request is refused. -->
+    <key>com.apple.security.automation.apple-events</key>
+    <true/>
+    <!-- Network client — required for Ollama HTTP API -->
+    <key>com.apple.security.network.client</key>
+    <true/>
+    <!-- Full Disk Access is granted manually by the user in System Settings.
+         No entitlement key enables it programmatically — this is intentional macOS design. -->
+</dict>
+</plist>

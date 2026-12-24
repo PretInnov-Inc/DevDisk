@@ -1,0 +1,38 @@
+[package]
+name = "devdisk"
+version = "0.1.0"
+description = "DevDisk — clean, uninstall and look after a developer's Mac"
+authors = ["PretInnov Technologies"]
+license = "AGPL-3.0-only"
+repository = "https://github.com/PretInnov-Inc/DevDisk"
+publish = false
+edition = "2021"
+
+[lib]
+name = "devdisk_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "image-png", "macos-private-api"] }
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+reqwest = { version = "0.12", features = ["json", "blocking"] }
+plist = "1"
+glob = "0.3"
+chrono = { version = "0.4", features = ["serde"] }
+dirs = "5"
+anyhow = "1"
+walkdir = "2"
+md5 = "0.7"
+smc = "0.2.4"
+four-char-code = "0.0.5"
+libc = "0.2"
+base64 = "0.22"
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["NSFileManager", "NSURL", "NSString", "NSError", "NSData", "NSDictionary", "NSArray", "NSGeometry", "NSProcessInfo"] }
+objc2-app-kit = { version = "0.3", features = ["NSWorkspace", "NSImage", "NSImageRep", "NSBitmapImageRep", "NSRunningApplication", "NSGraphicsContext", "NSGraphics", "objc2-core-graphics"] }

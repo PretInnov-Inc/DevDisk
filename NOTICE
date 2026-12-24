@@ -1,0 +1,38 @@
+DevDisk
+Copyright (C) 2026 PretInnov Technologies
+https://pretinnov.com/
+https://github.com/PretInnov-Inc/DevDisk
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU Affero General Public License, version 3, as published by
+the Free Software Foundation.
+
+This program is distributed in the hope that it will be useful, but WITHOUT
+ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License for more
+details. A copy is in the file LICENSE.
+
+
+Additional term under section 7(b) of the GNU Affero General Public License
+---------------------------------------------------------------------------
+
+Copies of DevDisk and works based on it must preserve this author attribution,
+in this file and in the Appropriate Legal Notices displayed by works
+containing it:
+
+    Based on DevDisk by PretInnov Technologies
+    https://github.com/PretInnov-Inc/DevDisk
+
+
+Third-party material
+--------------------
+
+Mole (https://github.com/tw93/Mole) is a separate program that DevDisk runs
+when it is installed. It is not part of DevDisk and has its own license.
+
+The list of known cache folders in src-tauri/src/inventory/cache_catalog.rs
+was started from Mole's location lists, at a time when Mole was published
+under the MIT License.
+
+DevDisk also uses libraries from npm and crates.io. Each keeps its own
+license; package-lock.json and src-tauri/Cargo.lock name them.
