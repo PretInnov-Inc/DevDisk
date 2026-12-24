@@ -54,6 +54,8 @@ pub fn setup(app: &tauri::App) -> tauri::Result<()> {
 }
 
 /// Bring settings into effect: the login item and the menu bar text.
+/// Runs on the main thread at start, before the window is drawn: nothing here
+/// may open another drive, as macOS can hold that until a pop-up is answered.
 pub fn apply(app: &AppHandle, cfg: &Settings) {
     if let Err(e) = set_login_item(cfg.open_at_login && cfg.keep_in_menu_bar) {
         eprintln!("[DevDisk] login item: {e:#}");
@@ -285,7 +287,7 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
 
 fn refresh_tray(app: &AppHandle, cfg: &Settings) {
     let Some(tray): Option<TrayIcon> = app.tray_by_id(TRAY) else { return };
-    let Some(v) = system::get_volumes().into_iter().find(|v| v.mount == "/") else { return };
+    let Some(v) = system::startup_volume() else { return };
     let _ = tray.set_icon_with_as_template(Some(level_icon(v.used_percent / 100.0)), true);
     let text = format!("{:.0} GB", v.free as f64 / 1e9);
     let _ = tray.set_title(if cfg.menu_bar_text == "free" { Some(text.as_str()) } else { None });

@@ -39,6 +39,7 @@ import type {
   UserScanResult,
   Verdict,
 } from "./types";
+import { shareUnfinished } from "./share";
 
 export const api = {
   // ── Core scan pipeline ──────────────────────────────────────────────────────
@@ -124,8 +125,8 @@ export const api = {
     invoke<DiskTreeNode>("get_disk_tree", { root, depth }),
 
   /** Live memory, CPU, volumes snapshot */
-  getSystemStats: () =>
-    invoke<SystemStats>("get_system_stats"),
+  getSystemStats: shareUnfinished(() =>
+    invoke<SystemStats>("get_system_stats")),
 
   /** Names of currently running GUI apps (for "close X before cleaning" warnings) */
   getRunningApps: () =>
@@ -263,8 +264,8 @@ export const api = {
     invoke<number>("empty_trash"),
 
   /** Health score, uptime, trash size, swap (from `mo status`) */
-  getHealth: () =>
-    invoke<HealthInfo>("get_health"),
+  getHealth: shareUnfinished(() =>
+    invoke<HealthInfo>("get_health")),
 
   /** Run a maintenance task: quicklook | launchservices | dns | dock | finder | purge */
   runMaintenance: (task: string) =>

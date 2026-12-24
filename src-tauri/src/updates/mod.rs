@@ -355,7 +355,7 @@ pub fn install_chosen(ids: &[String], careful: bool, step: &dyn Fn(&str, &str, &
 pub fn by_itself(step: &dyn Fn(&str, &str, &str)) -> Result<Option<String>> {
     let now = check()?;
     // looking is always fine, installing needs room
-    if crate::system::get_volumes().iter().any(|v| v.mount == "/" && v.free < 5_000_000_000) {
+    if crate::system::startup_volume().is_some_and(|v| v.free < 5_000_000_000) {
         return Ok(None);
     }
     let list: Vec<Found> = now.rows.iter().filter(|r| r.decision.state == "auto").map(|r| r.found.clone()).collect();

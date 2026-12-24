@@ -612,6 +612,12 @@ pub fn get_volumes() -> Vec<VolumeInfo> {
         .collect()
 }
 
+/// The startup disk alone. Unlike `get_volumes` it opens no other drive, so it
+/// never waits for the user to answer a macOS permission pop-up.
+pub fn startup_volume() -> Option<VolumeInfo> {
+    parse_df(&quick("df", &["-k", "/"])?).into_iter().find(|v| v.mount == "/")
+}
+
 /// Mount points flagged `nobrowse` in `mount` output.
 pub fn hidden_mount_points(mount_output: &str) -> Vec<String> {
     hidden_mounts(&artifacts::parse_mount(mount_output))
@@ -697,6 +703,15 @@ map auto_home            0         0         0   100%       0          0     -  
         // free + used must add up to the total
         let used = boot.total - boot.free;
         assert!(((used as f64 / boot.total as f64) * 100.0 - boot.used_percent).abs() < 0.001);
+    }
+
+    #[test]
+    fn the_startup_disk_is_found_without_the_others() {
+        let v = super::startup_volume().expect("this Mac has a startup disk");
+        assert_eq!(v.mount, "/");
+        assert!(v.total > 0 && v.free <= v.total);
+        // no role: finding one means opening the drive
+        assert!(v.role.is_empty());
     }
 
     #[test]
